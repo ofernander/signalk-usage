@@ -176,6 +176,12 @@ module.exports = {
           description: 'Display volumes in Liters (metric) or Gallons (imperial) in the web interface'
         }
       }
+    },
+    telemetry: {
+      type: 'boolean',
+      title: 'Send anonymous usage statistics',
+      default: true,
+      description: 'Sends an anonymous daily ping with plugin version and settings summary. See "Usage statistics / Telemetry" in the README for exactly what is sent.'
     }
   }
 };

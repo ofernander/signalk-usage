@@ -1,6 +1,6 @@
 {
   "name": "signalk-usage",
-  "version": "0.2.9",
+  "version": "0.3.0",
   "description": "Track electrical and tank usage",
   "main": "plugin/index.js",
   "scripts": {
@@ -36,7 +36,11 @@
   },
   "signalk": {
     "appIcon": "./assets/icons/signalk-usage-icon_72x72.png",
-    "displayName": "SignalK-Usage"
+    "displayName": "SignalK-Usage",
+    "screenshots": [
+      "./assets/screenshots/main.png",
+      "./assets/screenshots/ss_1.png"
+    ]
   },
   "signalk-plugin-enabled-by-default": true
 }

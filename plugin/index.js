@@ -3,6 +3,19 @@ const InfluxClient = require('./lib/influxClient');
 const UsageCoordinator = require('./lib/usageCoordinator');
 const Publisher = require('./lib/publisher');
 const routes = require('./lib/routes');
+const { getAbsoluteRange } = require('./lib/timeUtils');
+const thoth = require('./lib/thoth-client.cjs');
+const pkg = require('../package.json');
+
+const DIRECTIONALITIES = ['producer', 'consumer', 'bidirectional', 'auto'];
+
+function bucketCount(n) {
+  if (n === 0) return '0';
+  if (n <= 2) return '1-2';
+  if (n <= 5) return '3-5';
+  if (n <= 10) return '6-10';
+  return '11+';
+}
 
 module.exports = function (app) {
   let plugin = {
@@ -10,14 +23,78 @@ module.exports = function (app) {
     name: 'SignalK-Usage',
     description: 'Report Electrical and Tank Usage',
     schema: schema,
-    
+
     influxClient: null,
     usageCoordinator: null,
     publisher: null,
-    updateTimer: null
+    updateTimer: null,
+    telemetry: null
   };
 
+  // Anonymous usage statistics, see README "Usage statistics / Telemetry".
+  // Read at every ping so it reflects current state; never includes paths,
+  // names or InfluxDB connection details.
+  function telemetryFields(options) {
+    const power = (options.power || []).filter(item => item.enabled !== false);
+    const tankage = (options.tankage || []).filter(item => item.enabled !== false);
+    const reporting = options.reporting || {};
+    const coordinator = plugin.usageCoordinator;
+
+    const fields = {
+      influxConnected: !!coordinator,
+      powerItems: bucketCount(power.length),
+      tankItems: bucketCount(tankage.length),
+      largeTankUsed: tankage.some(item => item.largeTank === true),
+      namedRangesUsed: [...power, ...tankage].some(item =>
+        (item.periods || []).some(period => period && getAbsoluteRange(period.range) !== null)
+      ),
+      unitPreference: reporting.unitPreference,
+      updateInterval: reporting.updateInterval,
+      cacheResults: reporting.cacheResults
+    };
+
+    if (coordinator) {
+      fields.dataReady = coordinator.isReady;
+    }
+
+    const directionalities = [...new Set(
+      power.map(item => item.directionality).filter(d => DIRECTIONALITIES.includes(d))
+    )].sort();
+    if (directionalities.length > 0) {
+      fields.directionalities = directionalities.join(',');
+    }
+
+    return fields;
+  }
+
+  function startTelemetry(options) {
+    stopTelemetry();
+    try {
+      plugin.telemetry = thoth.start({
+        app: 'signalk-usage',
+        version: pkg.version,
+        dataDir: app.getDataDirPath(),
+        enabled: options.telemetry !== false,
+        core: { skVersion: app.config && app.config.version },
+        custom: () => telemetryFields(options),
+        debug: app.debug
+      });
+    } catch (err) {
+      app.debug(`Telemetry not started: ${err.message}`);
+    }
+  }
+
+  function stopTelemetry() {
+    if (plugin.telemetry) {
+      plugin.telemetry.stop();
+      plugin.telemetry = null;
+    }
+  }
+
   plugin.start = function (options, restartPlugin) {
+    // Before any early return so unconfigured installs are still counted
+    startTelemetry(options);
+
     try {
       app.debug('Starting SignalK-Usage plugin');
       
@@ -91,7 +168,9 @@ module.exports = function (app) {
   plugin.stop = function () {
     try {
       app.debug('Stopping SignalK-Usage plugin');
-      
+
+      stopTelemetry();
+
       if (plugin.updateTimer) {
         clearInterval(plugin.updateTimer);
         plugin.updateTimer = null;
